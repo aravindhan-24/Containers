@@ -1,229 +1,175 @@
 # Container Security Setup
 
-This project demonstrates a basic Linux container setup using **namespaces, cgroups, AppArmor, and seccomp**.
+This project demonstrates a basic Linux container setup using namespaces, cgroups, AppArmor, and seccomp.
 
-## Prerequisites
+Prerequisites
 
 Install the required packages:
 
-```bash
 sudo apt install golang libseccomp-dev apparmor-utils
-```
 
-## Directory Layout
+Directory Layout
 
-```text
 .
 ├── container.sh
 ├── containerProfile
 ├── main.go
 ├── seccomp-exec
 └── ubuntu-fs/
-```
 
-## 1. Get the Root Filesystem
+1. Get the Root Filesystem
 
 Create the root filesystem directory and download the Ubuntu base image:
 
-```bash
 mkdir ubuntu-fs
 
-wget https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.4-base-amd64.tar.gz
+wget [https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.4-base-amd64.tar.gz](https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.4-base-amd64.tar.gz)
 
 tar -xzf ubuntu-base-24.04.4-base-amd64.tar.gz -C ubuntu-fs
-```
 
-## 2. Build the Seccomp Binary
+2. Build the Seccomp Binary
 
-Save the Go code as `main.go` and build the seccomp helper:
+Save the Go code as main.go and build the seccomp helper:
 
-```bash
 go mod init seccomp
 go get github.com/seccomp/libseccomp-golang
 
 CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -o seccomp-exec .
-```
 
 Test the binary:
 
-```bash
 ./seccomp-exec echo "seccomp works"
-```
 
 Expected output:
 
-```text
 seccomp works
-```
 
-## 3. Install the AppArmor Profile
+3. Install the AppArmor Profile
 
-Before loading the profile, update the paths in `containerProfile`:
+Before loading the profile, update the paths in containerProfile:
 
-```text
 @{ROOTFS}=/your/path/ubuntu-fs
 @{SCRIPT}=/your/path
-```
 
-Replace `/your/path` with the actual path on your system.
+Replace /your/path with the actual path on your system.
 
-### Verify the Profile
+Verify the Profile
 
 Check the profile syntax before loading it:
 
-```bash
 sudo apparmor_parser -d containerProfile
-```
 
-### Load the Profile
+Load the Profile
 
 Copy and load the profile:
 
-```bash
 sudo cp containerProfile /etc/apparmor.d/containerProfile
 sudo apparmor_parser -r /etc/apparmor.d/containerProfile
-```
 
 Verify that the profile is loaded and enforcing:
 
-```bash
 aa-status | grep container-launch
-```
 
 Expected output:
 
-```text
 container-launch (enforce)
-```
 
-## 4. Run the Container
+4. Run the Container
 
 Start the container:
 
-```bash
 sudo ./container.sh
-```
 
 Keep the container running while performing the verification steps below.
 
-## 5. Verify the Security Configuration
+5. Verify the Security Configuration
 
 Open a second terminal on the host.
 
-### Verify AppArmor
+Verify AppArmor
 
 Find the container's Bash process:
 
-```bash
 pgrep -f "bin/bash" | head -1
-```
 
 Check the AppArmor profile:
 
-```bash
 cat /proc/$(pgrep -f "bin/bash" | head -1)/attr/current
-```
 
 Expected output:
 
-```text
 container-launch (enforce)
-```
 
-### Verify Seccomp
+Verify Seccomp
 
 Check whether the seccomp filter is active:
 
-```bash
 cat /proc/$(pgrep -f "bin/bash" | head -1)/status | grep Seccomp
-```
 
 Expected output:
 
-```text
-Seccomp:	2
-```
+Seccomp:    2
 
-## 6. Test the Security Restrictions
+6. Test the Security Restrictions
 
-Run the following commands **inside the container**.
+Run the following commands inside the container.
 
-### AppArmor Capability Restriction
+AppArmor Capability Restriction
 
 Try to change the system date:
 
-```bash
 date -s "2030-01-01"
-```
 
 Expected output:
 
-```text
 date: cannot set date: Operation not permitted
-```
 
-This demonstrates an AppArmor restriction on the `settimeofday` capability.
+This demonstrates an AppArmor restriction on the settimeofday capability.
 
-### Seccomp Mount Restriction
+Seccomp Mount Restriction
 
 Try to mount a tmpfs filesystem:
 
-```bash
 mount -t tmpfs tmpfs /mnt
-```
 
 Expected output:
 
-```text
 Operation not permitted
-```
 
-This demonstrates the seccomp rule blocking the `mount` system call.
+This demonstrates the seccomp rule blocking the mount system call.
 
-### Namespace Isolation
+Namespace Isolation
 
 List the processes visible inside the container:
 
-```bash
 ps aux
-```
 
 Only processes within the container's PID namespace should be visible.
 
-## Reloading the AppArmor Profile
+Reloading the AppArmor Profile
 
-After modifying `containerProfile`, reload it with:
+After modifying containerProfile, reload it with:
 
-```bash
 sudo apparmor_parser -r /etc/apparmor.d/containerProfile
-```
 
-## Switching Between AppArmor Modes
+Switching Between AppArmor Modes
 
-### Complain Mode
+Complain Mode
 
 Complain mode logs policy violations without blocking them. This is useful when debugging a profile:
 
-```bash
 sudo aa-complain /etc/apparmor.d/containerProfile
-```
 
-### Enforce Mode
+Enforce Mode
 
 Enforce mode actively blocks operations denied by the profile:
 
-```bash
 sudo aa-enforce /etc/apparmor.d/containerProfile
-```
 
-### Check the Current Mode
+Check the Current Mode
 
-```bash
 aa-status | grep container-launch
-```
 
 Expected output in enforce mode:
 
-```text
 container-launch (enforce)
-```
