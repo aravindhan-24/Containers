@@ -1,0 +1,62 @@
+#include <tunables/global>
+
+@{ROOTFS}=/home/vboxuser/Desktop/test-containers/ubuntu-fs
+@{SCRIPT}=/home/vboxuser/Desktop/test-containers
+
+profile container-launch flags=(attach_disconnected, mediate_deleted) {
+  #include <abstractions/base>
+
+  # ── allow the container to function normally ─────────
+  # broad access so ls, apt, bash all work; deny rules
+  # below carve out specific paths (explicit deny beats
+  # this wildcard in enforce mode)
+  /**                             rwmklix,
+
+  # ── DEMO: blocked files inside the container rootfs ──
+  deny @{ROOTFS}/etc/shadow       rwklx,
+  deny @{ROOTFS}/etc/gshadow      rwklx,
+  deny @{ROOTFS}/etc/sudoers      rwklx,
+  deny @{ROOTFS}/etc/sudoers.d/** rwklx,
+
+  # ── DEMO: blocked host paths (bind-mounted in) ───────
+  deny /proc/sysrq-trigger        rwklx,
+  deny /proc/sys/kernel/core_pattern rwklx,
+  deny /proc/sys/kernel/modprobe  rwklx,
+  deny /proc/kcore                rwklx,
+  deny /boot/**                   rwklx,
+  deny /sys/firmware/**           rwklx,
+
+  # ── capabilities allowed ─────────────────────────────
+  capability chown,
+  capability dac_override,
+  capability dac_read_search,
+  capability fowner,
+  capability fsetid,
+  capability kill,
+  capability setgid,
+  capability setuid,
+  capability setpcap,
+  capability net_bind_service,
+  capability net_raw,
+  capability net_admin,
+  capability sys_chroot,
+  capability sys_admin,
+  capability mknod,
+  capability audit_write,
+  capability lease,
+
+  # ── capabilities denied (real protection) ────────────
+  deny capability sys_module,
+  deny capability sys_boot,
+  deny capability sys_rawio,
+  deny capability sys_time,
+  deny capability sys_ptrace,
+  deny capability net_broadcast,
+  deny capability syslog,
+  deny capability mac_admin,
+  deny capability mac_override,
+
+  network,
+  mount,
+  umount,
+}

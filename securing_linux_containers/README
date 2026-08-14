@@ -1,0 +1,139 @@
+# Container Security Setup
+
+## Prerequisites
+
+```bash
+sudo apt install golang libseccomp-dev apparmor-utils
+```
+
+## Directory layout
+
+```
+.
+├── container.sh
+├── containerProfile
+├── main.go
+├── seccomp-exec
+└── ubuntu-fs/
+```
+
+---
+
+## 1. Get the rootfs
+
+```bash
+mkdir ubuntu-fs
+wget https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.4-base-amd64.tar.gz
+tar -xzf ubuntu-base-24.04.4-base-amd64.tar.gz -C ubuntu-fs
+```
+
+---
+
+## 2. Build the seccomp binary
+
+Save the Go code as `main.go` then:
+
+```bash
+go mod init seccomp
+go get github.com/seccomp/libseccomp-golang
+CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -o seccomp-exec .
+```
+
+Test it:
+
+```bash
+./seccomp-exec echo "seccomp works"
+```
+
+---
+
+## 3. Install the AppArmor profile
+
+```bash
+# verify syntax first
+sudo apparmor_parser -d containerProfile
+
+# copy and load
+sudo cp containerProfile /etc/apparmor.d/containerProfile
+sudo apparmor_parser -r /etc/apparmor.d/containerProfile
+
+# confirm loaded and enforcing
+aa-status | grep container-launch
+```
+
+Expected output:
+```
+container-launch (enforce)
+```
+
+> **Note:** Open `containerProfile` and update these two lines to match your actual directory before loading:
+> ```
+> @{ROOTFS}=/your/path/ubuntu-fs
+> @{SCRIPT}=/your/path
+> ```
+> Then reload: `sudo apparmor_parser -r /etc/apparmor.d/containerProfile`
+
+---
+
+## 4. Run the container
+
+```bash
+sudo ./container.sh
+```
+
+---
+
+## 5. Verify everything is working
+
+On host in a second terminal while container is running:
+
+```bash
+# confirm AppArmor profile is enforcing
+cat /proc/$(pgrep -f "bin/bash" | head -1)/attr/current
+# expected: container-launch (enforce)
+
+# confirm seccomp filter is active
+cat /proc/$(pgrep -f "bin/bash" | head -1)/status | grep Seccomp
+# expected: Seccomp: 2
+```
+
+Inside the container:
+
+```bash
+# AppArmor capability deny
+date -s "2030-01-01"
+# expected: date: cannot set date: Operation not permitted
+
+# seccomp mount block
+mount -t tmpfs tmpfs /mnt
+# expected: Operation not permitted
+
+# namespace isolation — only container processes visible
+ps aux
+
+```
+
+---
+
+## Reloading the profile after edits
+
+```bash
+sudo apparmor_parser -r /etc/apparmor.d/containerProfile
+```
+
+---
+
+## Switching between modes
+
+```bash
+# complain mode — logs but does not block (useful for debugging)
+sudo aa-complain /etc/apparmor.d/containerProfile
+
+# enforce mode — blocks everything denied
+sudo aa-enforce /etc/apparmor.d/containerProfile
+
+# check current mode
+aa-status | grep container-launch
+```
+
+---
